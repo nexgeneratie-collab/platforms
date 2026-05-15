@@ -1,90 +1,64 @@
-# Next.js Multi-Tenant Example
+# NexGeneratie Platform Dashboard
 
-A production-ready example of a multi-tenant application built with Next.js 15, featuring custom subdomains for each tenant.
+Intern dashboard om sites/tenants te beheren en te publiceren (custom domains via www), met focus op SEO/GEO en een strakke workflow.
 
-## Features
+## Stack
 
-- ✅ Custom subdomain routing with Next.js middleware
-- ✅ Tenant-specific content and pages
-- ✅ Shared components and layouts across tenants
-- ✅ Redis for tenant data storage
-- ✅ Admin interface for managing tenants
-- ✅ Emoji support for tenant branding
-- ✅ Support for local development with subdomains
-- ✅ Compatible with Vercel preview deployments
+- Next.js 15 (App Router)
+- Upstash Redis (KV REST)
+- Tailwind v4 + shadcn/ui
+- Vercel REST API (domains; deployments voorbereid voor ZIP module)
 
-## Tech Stack
+## Env vars
 
-- [Next.js 15](https://nextjs.org/) with App Router
-- [React 19](https://react.dev/)
-- [Upstash Redis](https://upstash.com/) for data storage
-- [Tailwind 4](https://tailwindcss.com/) for styling
-- [shadcn/ui](https://ui.shadcn.com/) for the design system
+Maak `.env.local`:
 
-## Getting Started
+```
+KV_REST_API_URL=...
+KV_REST_API_TOKEN=...
+NEXT_PUBLIC_ROOT_DOMAIN=localhost:3000
 
-### Prerequisites
+VERCEL_TOKEN=...
+VERCEL_PROJECT_ID=... # id of project name
+VERCEL_TEAM_ID=...    # optioneel
+```
 
-- Node.js 18.17.0 or later
-- pnpm (recommended) or npm/yarn
-- Upstash Redis account (for production)
+## Lokaal testen
 
-### Installation
+1. Dependencies + dev server:
 
-1. Clone the repository:
+```bash
+pnpm install
+pnpm dev
+```
 
-   ```bash
-   git clone https://github.com/vercel/platforms.git
-   cd platforms
-   ```
+2. Dashboard: http://localhost:3000/admin
 
-2. Install dependencies:
+3. Tenant routing (subdomain):
+   - Maak een site aan met slug `klant`.
+   - Open: http://klant.localhost:3000
 
-   ```bash
-   pnpm install
-   ```
+4. “Mock” custom domains (host header):
+   - Voeg in het dashboard een custom domain toe (bijv. `www.klant.nl`) en publish.
+   - Map lokaal het domain naar 127.0.0.1 (bijv. `/etc/hosts`) zodat je browser het naar je dev server stuurt.
+   - Middleware doet lookup via Redis key `domain:{domain} -> slug`.
 
-3. Set up environment variables:
-   Create a `.env.local` file in the root directory with:
+## Routing
 
-   ```
-   KV_REST_API_URL=your_redis_url
-   KV_REST_API_TOKEN=your_redis_token
-   ```
+- Root domain (`NEXT_PUBLIC_ROOT_DOMAIN`) serveert het dashboard (`/admin`).
+- Tenant domain (subdomain of custom domain) wordt herschreven naar `/s/{slug}{pathname}` via [middleware.ts](file:///workspace/middleware.ts).
 
-4. Start the development server:
+## Redis schema
 
-   ```bash
-   pnpm dev
-   ```
+- `tenant:{slug}` → tenant record (inclusief SEO/GEO velden + domain status)
+- `domain:{domain}` → `{slug}`
+- `deploy:{tenantSlug}:{timestamp}` → publish log
+- `tasks:{tenantSlug}` → checklist taken array
 
-5. Access the application:
-   - Main site: http://localhost:3000
-   - Admin panel: http://localhost:3000/admin
-   - Tenants: http://[tenant-name].localhost:3000
+## DNS checklist (klant)
 
-## Multi-Tenant Architecture
-
-This application demonstrates a subdomain-based multi-tenant architecture where:
-
-- Each tenant gets their own subdomain (`tenant.yourdomain.com`)
-- The middleware handles routing requests to the correct tenant
-- Tenant data is stored in Redis using a `subdomain:{name}` key pattern
-- The main domain hosts the landing page and admin interface
-- Subdomains are dynamically mapped to tenant-specific content
-
-The middleware (`middleware.ts`) intelligently detects subdomains across various environments (local development, production, and Vercel preview deployments).
-
-## Deployment
-
-This application is designed to be deployed on Vercel. To deploy:
-
-1. Push your repository to GitHub
-2. Connect your repository to Vercel
-3. Configure environment variables
-4. Deploy
-
-For custom domains, make sure to:
-
-1. Add your root domain to Vercel
-2. Set up a wildcard DNS record (`*.yourdomain.com`) on Vercel
+- Klant koopt zelf het domein.
+- Klant zet voor www:
+  - `CNAME` record: `www` → `cname.vercel-dns.com`
+- Geen conflicterende records op `www` (A/AAAA/CNAME dubbel).
+- Wacht op propagation, klik daarna “Refresh” in het dashboard bij de site.

@@ -1,59 +1,56 @@
 import { type NextRequest, NextResponse } from 'next/server';
 import { rootDomain } from '@/lib/utils';
+import { normalizeHost } from '@/lib/host';
+import { getTenantSlugForDomain } from '@/lib/domain-mapping';
 
-function extractSubdomain(request: NextRequest): string | null {
-  const url = request.url;
-  const host = request.headers.get('host') || '';
-  const hostname = host.split(':')[0];
-
-  // Local development environment
-  if (url.includes('localhost') || url.includes('127.0.0.1')) {
-    // Try to extract subdomain from the full URL
-    const fullUrlMatch = url.match(/http:\/\/([^.]+)\.localhost/);
-    if (fullUrlMatch && fullUrlMatch[1]) {
-      return fullUrlMatch[1];
-    }
-
-    // Fallback to host header approach
-    if (hostname.includes('.localhost')) {
-      return hostname.split('.')[0];
-    }
-
+async function extractTenantSlug(request: NextRequest): Promise<string | null> {
+  const forwardedHost = request.headers.get('x-forwarded-host');
+  const host = normalizeHost(forwardedHost || request.headers.get('host'));
+  if (!host) {
     return null;
   }
 
-  // Production environment
-  const rootDomainFormatted = rootDomain.split(':')[0];
-
-  // Handle preview deployment URLs (tenant---branch-name.vercel.app)
-  if (hostname.includes('---') && hostname.endsWith('.vercel.app')) {
-    const parts = hostname.split('---');
+  if (host.includes('---') && host.endsWith('.vercel.app')) {
+    const parts = host.split('---');
     return parts.length > 0 ? parts[0] : null;
   }
 
-  // Regular subdomain detection
-  const isSubdomain =
-    hostname !== rootDomainFormatted &&
-    hostname !== `www.${rootDomainFormatted}` &&
-    hostname.endsWith(`.${rootDomainFormatted}`);
+  if (host.endsWith('.localhost')) {
+    const parts = host.split('.');
+    if (parts[0] === 'www') {
+      return parts[1] || null;
+    }
+    return parts[0] || null;
+  }
 
-  return isSubdomain ? hostname.replace(`.${rootDomainFormatted}`, '') : null;
+  const rootHost = normalizeHost(rootDomain);
+  if (host === rootHost || host === `www.${rootHost}`) {
+    return null;
+  }
+
+  if (host.endsWith(`.${rootHost}`)) {
+    const slug = host.replace(`.${rootHost}`, '');
+    return slug && slug !== 'www' ? slug : null;
+  }
+
+  return await getTenantSlugForDomain(host);
 }
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
-  const subdomain = extractSubdomain(request);
+  const tenantSlug = await extractTenantSlug(request);
 
-  if (subdomain) {
+  if (tenantSlug) {
     // Block access to admin page from subdomains
     if (pathname.startsWith('/admin')) {
       return NextResponse.redirect(new URL('/', request.url));
     }
 
-    // For the root path on a subdomain, rewrite to the subdomain page
-    if (pathname === '/') {
-      return NextResponse.rewrite(new URL(`/s/${subdomain}`, request.url));
+    if (pathname.startsWith('/s/')) {
+      return NextResponse.next();
     }
+
+    return NextResponse.rewrite(new URL(`/s/${tenantSlug}${pathname}`, request.url));
   }
 
   // On the root domain, allow normal access
